@@ -1,0 +1,43 @@
+model:
+  name: google/gemma-4-E4B-it
+
+  load_in_4bit: true
+  quantization: nf4
+  compute_dtype: bfloat16
+
+  freeze_vision_encoder: true
+
+  max_image_tokens: 560
+
+lora:
+  rank: 16
+  alpha: 32
+  dropout: 0.05
+
+  target_modules:
+    - q_proj
+    - k_proj
+    - v_proj
+    - o_proj
+    - gate_proj
+    - up_proj
+    - down_proj
+
+training:
+  epochs: 3
+
+  batch_size: 1
+  gradient_accumulation: 8
+
+  learning_rate: 0.0001
+  warmup_ratio: 0.05
+
+  gradient_checkpointing: true
+  bf16: true
+
+  evaluation_strategy: epoch
+  save_strategy: epoch
+
+  max_grad_norm: 1.0
+
+  output_dir: outputs/thaana-gemma-e4b

@@ -1,0 +1,40 @@
+
+[project]
+name = "thaana-ocr-train"
+version = "0.1.0"
+requires-python = ">=3.11,<3.12"
+
+dependencies = [
+    "thaana-ocr",
+    "torch",
+    "torchvision",
+    "transformers",
+    "trl",
+    "peft",
+    "accelerate",
+    "datasets",
+    "bitsandbytes",
+    "huggingface-hub",
+    "safetensors",
+    "jiwer",
+    "evaluate",
+    "tensorboard",
+    "pyyaml",
+    "pillow",
+]
+
+[tool.uv.sources]
+thaana-ocr = { path = "../..", editable = true }
+torch = { index = "pytorch-cu128" }
+torchvision = { index = "pytorch-cu128" }
+
+[[tool.uv.index]]
+name = "pytorch-cu128"
+url = "https://download.pytorch.org/whl/cu128"
+explicit = true
+
+[dependency-groups]
+dev = [
+    "pytest",
+    "ruff",
+]
