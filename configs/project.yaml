@@ -1,0 +1,29 @@
+project:
+  name: thaana-ocr
+  language: dv
+  script: Thaana
+  direction: rtl
+
+paths:
+  raw_data: data/raw
+  processed_data: data/processed
+  annotations: data/annotations
+  splits: data/splits
+  models: models
+  outputs: outputs
+
+models:
+  ocr:
+    name: google/gemma-4-E4B-it
+    backend: transformers
+  layout:
+    backend: noop
+    model: null
+  tables:
+    backend: noop
+    model: null
+
+preprocessing:
+  auto_rotate: false
+  deskew: false
+  preserve_original: true

@@ -1,0 +1,150 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Thaana OCR page annotation",
+  "type": "object",
+  "required": [
+    "image",
+    "document_id",
+    "direction",
+    "blocks"
+  ],
+  "properties": {
+    "image": {
+      "type": "string",
+      "minLength": 1
+    },
+    "document_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "page_number": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 1
+    },
+    "direction": {
+      "const": "rtl"
+    },
+    "blocks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "type",
+          "bbox",
+          "reading_order",
+          "text"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "heading",
+              "paragraph",
+              "caption",
+              "list",
+              "form_field",
+              "table",
+              "image",
+              "footnote",
+              "header",
+              "footer",
+              "other"
+            ]
+          },
+          "bbox": {
+            "$ref": "#/$defs/bbox"
+          },
+          "reading_order": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "column_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "tables": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "bbox",
+          "rows"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "bbox": {
+            "$ref": "#/$defs/bbox"
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "cells"
+              ],
+              "properties": {
+                "cells": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "text"
+                    ],
+                    "properties": {
+                      "text": {
+                        "type": "string"
+                      },
+                      "row_span": {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "col_span": {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "bbox": {
+                        "$ref": "#/$defs/bbox"
+                      }
+                    },
+                    "additionalProperties": true
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "bbox": {
+      "type": "array",
+      "items": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 1
+      },
+      "minItems": 4,
+      "maxItems": 4
+    }
+  },
+  "additionalProperties": true
+}
