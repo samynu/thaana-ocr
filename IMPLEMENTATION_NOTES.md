@@ -1,20 +1,19 @@
 # Implementation notes
 
-This is a starter scaffold, not a trained OCR model.
+Thaana strings stay in their original Unicode logical order. Nothing in this package reverses them for RTL.
 
 Implemented:
 - Separate `uv` environments for macOS development and Linux/NVIDIA training.
 - JSONL annotation loading, JSON Schema validation, and document-grouped splits.
-- EXIF-aware image loading.
-- Layout and table adapter protocols with clearly labelled no-op placeholders.
-- Isolated Gemma 4 image-to-text adapter and full-page JSON pipeline.
-- Unicode NFC/whitespace normalization and basic CER/WER.
+- EXIF-aware image loading and normalized region crops.
+- RTL reading order: full-width headers, columns from right to left, then full-width footers.
+- Docling layout and table adapters, plus the original no-op adapters.
+- Gemma 4 image-to-text adapter aligned with the Transformers 5.24 model card (`AutoModelForMultimodalLM`, image before text, thinking disabled).
+- Region and table-cell OCR assembled into one page JSON document.
+- Unicode NFC/whitespace normalization, character CER, grapheme-cluster CER, WER, and TEDS.
+- QLoRA training script and a one-batch pilot. The pilot must pass on a CUDA machine before `train_lora.py` is used. Assistant labels come from the processor mask.
 
-Next:
-1. Validate Gemma 4 loading and image processor behavior against the exact pinned Transformers release.
-2. Implement and benchmark a real layout detector on Thaana pages.
-3. Implement table detection/structure recognition.
-4. Add region crops and explicit reading-order reconstruction.
-5. Verify multimodal labels and run a one-batch forward/backward test before LoRA training.
-
-Thaana strings remain in their original Unicode logical order; never reverse them for RTL.
+Still requires a GPU run, not more scaffold code:
+1. Run `scripts/pilot_gemma.py` against the pinned Transformers release and confirm image tensors, the assistant mask, frozen vision parameters, and peak memory.
+2. Benchmark the Docling layout and table adapters on real Thaana pages.
+3. Fine-tune with `scripts/train_lora.py` only after that pilot succeeds.

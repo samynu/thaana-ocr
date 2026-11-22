@@ -12,6 +12,7 @@ class LayoutRegion:
     confidence: float = 1.0
     column_id: str | None = None
     reading_order: int | None = None
+    text: str = ""
 
 
 class LayoutDetector(Protocol):

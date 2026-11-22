@@ -4,8 +4,10 @@ import argparse
 import json
 from pathlib import Path
 
-from thaana_ocr.ocr.gemma4 import Gemma4OCR
 from thaana_ocr.inference.pipeline import ThaanaOCRPipeline
+from thaana_ocr.layout.factory import build_layout_detector
+from thaana_ocr.ocr.gemma4 import Gemma4OCR
+from thaana_ocr.tables.factory import build_table_recognizer
 
 
 def main():
@@ -14,12 +16,21 @@ def main():
     parser.add_argument("--output", required=True)
     parser.add_argument("--model", default="google/gemma-4-E4B-it")
     parser.add_argument("--max-new-tokens", type=int, default=2048)
+    parser.add_argument("--max-image-tokens", type=int, default=1120)
+    parser.add_argument("--layout", choices=["noop", "docling"], default="noop")
+    parser.add_argument("--tables", choices=["noop", "docling"], default="noop")
     args = parser.parse_args()
 
-    from thaana_ocr.preprocessing.images import load_image
-
-    backend = Gemma4OCR(model_id=args.model, max_new_tokens=args.max_new_tokens)
-    pipeline = ThaanaOCRPipeline(backend)
+    backend = Gemma4OCR(
+        model_id=args.model,
+        max_new_tokens=args.max_new_tokens,
+        max_image_tokens=args.max_image_tokens,
+    )
+    pipeline = ThaanaOCRPipeline(
+        backend,
+        layout_detector=build_layout_detector(args.layout),
+        table_recognizer=build_table_recognizer(args.tables),
+    )
     result = pipeline.process(args.image)
 
     output = Path(args.output)

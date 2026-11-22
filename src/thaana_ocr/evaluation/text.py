@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import unicodedata
 
+import regex
+
 
 def normalize_thaana(text: str) -> str:
     """
@@ -13,40 +15,35 @@ def normalize_thaana(text: str) -> str:
 
 
 def character_error_rate(reference: str, hypothesis: str) -> float:
-    ref = list(normalize_thaana(reference))
-    hyp = list(normalize_thaana(hypothesis))
-    if not ref:
-        return 0.0 if not hyp else 1.0
+    return _error_rate(list(normalize_thaana(reference)), list(normalize_thaana(hypothesis)))
 
-    previous = list(range(len(hyp) + 1))
-    for i, ref_char in enumerate(ref, start=1):
-        current = [i]
-        for j, hyp_char in enumerate(hyp, start=1):
-            cost = 0 if ref_char == hyp_char else 1
-            current.append(min(
-                current[j - 1] + 1,
-                previous[j] + 1,
-                previous[j - 1] + cost,
-            ))
-        previous = current
-    return previous[-1] / len(ref)
+
+def grapheme_character_error_rate(reference: str, hypothesis: str) -> float:
+    """CER over Unicode grapheme clusters. Does not reverse RTL text."""
+    return _error_rate(_graphemes(reference), _graphemes(hypothesis))
 
 
 def word_error_rate(reference: str, hypothesis: str) -> float:
-    ref = normalize_thaana(reference).split()
-    hyp = normalize_thaana(hypothesis).split()
-    if not ref:
-        return 0.0 if not hyp else 1.0
+    return _error_rate(normalize_thaana(reference).split(), normalize_thaana(hypothesis).split())
 
-    previous = list(range(len(hyp) + 1))
-    for i, ref_word in enumerate(ref, start=1):
+
+def _graphemes(text: str) -> list[str]:
+    return regex.findall(r"\X", normalize_thaana(text))
+
+
+def _error_rate(reference: list, hypothesis: list) -> float:
+    if not reference:
+        return 0.0 if not hypothesis else 1.0
+
+    previous = list(range(len(hypothesis) + 1))
+    for i, ref_item in enumerate(reference, start=1):
         current = [i]
-        for j, hyp_word in enumerate(hyp, start=1):
-            cost = 0 if ref_word == hyp_word else 1
+        for j, hyp_item in enumerate(hypothesis, start=1):
+            cost = 0 if ref_item == hyp_item else 1
             current.append(min(
                 current[j - 1] + 1,
                 previous[j] + 1,
                 previous[j - 1] + cost,
             ))
         previous = current
-    return previous[-1] / len(ref)
+    return previous[-1] / len(reference)

@@ -5,11 +5,16 @@ from pathlib import Path
 
 from thaana_ocr.data.validation import validate_annotations
 
+REPO_ROOT = Path(__file__).resolve().parents[1]
+
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--annotations", required=True)
-    parser.add_argument("--schema", default="../../schemas/annotation.schema.json")
+    parser.add_argument(
+        "--schema",
+        default=str(REPO_ROOT / "schemas" / "annotation.schema.json"),
+    )
     args = parser.parse_args()
 
     errors = validate_annotations(args.annotations, args.schema)

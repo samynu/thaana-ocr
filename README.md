@@ -7,7 +7,7 @@ A modular starter repository for a multimodal Thaana OCR system using:
 - explicit RTL-aware reading order and structured document output
 - separate macOS development and Linux/NVIDIA training environments managed with `uv`
 
-> **Status:** this is a runnable project scaffold and data/evaluation foundation, not a trained OCR model. Model APIs and processor behavior must be validated against the exact Gemma 4 Transformers release before training. No model weights or datasets are included.
+> **Status:** runnable OCR pipeline, evaluation, and a QLoRA training script. No model weights or datasets are included. Run `scripts/pilot_gemma.py` on a CUDA machine before fine-tuning. The 4-bit training config is a starting point and is not guaranteed to fit without that pilot.
 
 ## 1. Repository layout
 
@@ -26,7 +26,10 @@ thaana-ocr/
 │   ├── validate_annotations.py
 │   ├── make_splits.py
 │   ├── inspect_image.py
-│   └── run_ocr.py
+│   ├── run_ocr.py
+│   ├── evaluate_predictions.py
+│   ├── pilot_gemma.py
+│   └── train_lora.py
 ├── src/thaana_ocr/
 │   ├── data/
 │   ├── preprocessing/
@@ -131,9 +134,7 @@ uv run python ../../scripts/make_splits.py \
 
 ## 7. Run the OCR pipeline
 
-The pipeline is deliberately adapter-based. The default layout and table adapters are safe no-op implementations; they let you test the orchestration without pretending that layout detection is already solved.
-
-After implementing/configuring a real layout adapter and installing the training/runtime environment:
+The pipeline is adapter-based. `--layout noop` and `--tables noop` are the defaults, so this command runs without a layout model:
 
 ```bash
 uv run python ../../scripts/run_ocr.py \
@@ -142,24 +143,53 @@ uv run python ../../scripts/run_ocr.py \
   --model google/gemma-4-E4B-it
 ```
 
-The Gemma adapter uses the Transformers `AutoProcessor` and `AutoModelForImageTextToText` entry points where available. The code checks for model loading support and fails with an actionable message if the installed Transformers build does not expose the required class. Validate the exact model card's recommended API before production use.
+Docling supplies layout regions and table structure when those backends are selected. Gemma still reads the text, including table cells that have boxes. Region crops are assembled in RTL reading order: full-width headers, then columns from right to left, then full-width footers. Thaana strings are not reversed.
 
-## 8. Training is intentionally a separate milestone
+```bash
+uv run python ../../scripts/run_ocr.py \
+  --image /path/to/page.png \
+  --output ../../outputs/page.json \
+  --model google/gemma-4-E4B-it \
+  --layout docling \
+  --tables docling \
+  --max-image-tokens 1120
+```
 
-This package does **not** ship a speculative training loop or hand-written multimodal label masking. Before fine-tuning:
-1. Pin a tested Transformers version and verify Gemma 4 processor/model loading.
-2. Inspect the actual chat template and tokenized assistant boundaries.
-3. Verify that image tensors are present in the batch.
-4. Run a single forward pass and one backward pass.
-5. Confirm trainable parameter names and vision-encoder freezing behavior.
-6. Record peak GPU memory for the chosen image resolution/token budget.
-7. Only then add the LoRA/QLoRA training recipe.
+OCR defaults to a 1120 visual-token budget. The supported Gemma 4 budgets are 70, 140, 280, 560, and 1120. The budget is applied only when the installed processor exposes it.
 
-Starting point configuration is in `configs/training-l40s.yaml`; values are not guaranteed to fit without a pilot.
+The Gemma adapter loads `AutoModelForMultimodalLM` with `dtype`, puts the image before the instruction, and disables thinking. `AutoModelForImageTextToText` is only a fallback. Validate the exact model card before production use.
+
+## 8. Training
+
+Fine-tuning stays on the Linux NVIDIA environment. The recipe is QLoRA from `configs/training-l40s.yaml`: NF4, frozen vision and audio towers, and LoRA on the language projections listed in that file. The training image budget stays 560.
+
+Run the one-batch pilot before a full training job. It checks the chat template, image tensors, assistant-token mask, frozen parameter names, a forward pass, a backward pass, and peak GPU memory. It does not save weights. If the processor cannot mask assistant tokens, the pilot stops instead of training on the prompt.
+
+```bash
+cd env/train
+uv run python ../../scripts/pilot_gemma.py \
+  --config ../../configs/training-l40s.yaml \
+  --report ../../outputs/gemma-pilot.json
+
+uv run python ../../scripts/train_lora.py \
+  --config ../../configs/training-l40s.yaml \
+  --train-annotations ../../data/splits/train.jsonl \
+  --eval-annotations ../../data/splits/validation.jsonl \
+  --image-root ../..
+```
+
+Both commands exit immediately when CUDA is unavailable. Labels come from `return_assistant_tokens_mask`; prompt tokens are set to `-100`.
 
 ## 9. Evaluation
 
-The evaluation module provides Unicode-aware normalization and CER/WER helpers. It intentionally does not reverse RTL text. For production evaluation, add grapheme-cluster CER and task-specific table metrics such as TEDS.
+The evaluation module provides Unicode-aware normalization, character CER, grapheme-cluster CER, and WER. It does not reverse RTL text. Table scores use tree-edit distance similarity (TEDS), including a structure-only score that ignores cell text.
+
+```bash
+uv run python ../../scripts/evaluate_predictions.py \
+  --references ../../data/splits/test.jsonl \
+  --hypotheses ../../outputs/predictions.jsonl \
+  --output ../../outputs/scores.json
+```
 
 ## 10. Data and model storage
 
