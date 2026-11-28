@@ -16,6 +16,7 @@ dependencies = [
     "evaluate",
     "matplotlib",
     "tensorboard",
+    "mlx-vlm>=0.8.0",
 ]
 
 [tool.uv.sources]
