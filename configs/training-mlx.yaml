@@ -1,0 +1,30 @@
+model:
+  name: mlx-community/gemma-4-e4b-it-4bit
+  max_image_tokens: 70
+  freeze_vision_encoder: true
+
+lora:
+  rank: 8
+  alpha: 16
+  dropout: 0.05
+  target_modules:
+    - q_proj
+    - k_proj
+    - v_proj
+    - o_proj
+    - gate_proj
+    - up_proj
+    - down_proj
+
+training:
+  learning_rate: 1.0e-4
+  iters: 20
+  batch_size: 1
+  gradient_accumulation: 1
+  max_seq_length: 256
+  grad_checkpoint: true
+  max_grad_norm: 1.0
+  train_on_completions: true
+  steps_per_report: 1
+  steps_per_save: 20
+  output_dir: outputs/thaana-gemma-e4b-mlx

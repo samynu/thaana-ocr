@@ -1,0 +1,4 @@
+{"image": "data/raw/ocr-test-1.png", "blocks": [{"type": "paragraph", "reading_order": 0, "text": ""}]}
+{"image": "data/raw/ocr-test-2.png", "blocks": [{"type": "paragraph", "reading_order": 0, "text": ""}]}
+{"image": "data/raw/ocr-test-3.png", "blocks": [{"type": "paragraph", "reading_order": 0, "text": ""}]}
+{"image": "data/raw/ocr-test-4.png", "blocks": [{"type": "paragraph", "reading_order": 0, "text": "The adapter crash is gone. This failure is that data/annotations/ocr-test-1.jsonl is not in the repo, so the script stops while opening the annotation file and never loads the model."}]}

@@ -132,6 +132,17 @@ uv run python ../../scripts/make_splits.py \
 
 `make_splits.py` groups by `document_id` before splitting.
 
+A ready printed-page source is [`alakxender/dhivehi-image-bbox-prompt`](https://huggingface.co/datasets/alakxender/dhivehi-image-bbox-prompt) (MIT). It has 52,864 training pages and 5,874 validation pages, with COCO boxes and Thaana line text. The full download is about 103 GB. `scripts/import_dhivehi_bbox.py` reads the first shard of each split, converts boxes to normalized `[x_min, y_min, x_max, y_max]`, maps `Title` to `heading` and `Text` to `paragraph`, and orders regions right to left. Full-width titles stay first. `Columns` boxes are skipped. Pictures and captions in the sampled pages have no transcript, so training text comes from titles and text lines.
+
+Run this from `env/mac`. The default writes 24 training pages and 8 validation pages, about 22 MB of JPEGs under `data/raw/dhivehi-bbox/`. Those images stay out of git.
+
+```bash
+cd env/mac
+uv run python ../../scripts/import_dhivehi_bbox.py --train-count 48 --validation-count 16 --image-dir "../../data/raw/dhivehi-bbox" --annotation-dir "../../data/annotations"
+```
+
+The annotation files are `data/annotations/dhivehi-bbox-train.jsonl` and `data/annotations/dhivehi-bbox-validation.jsonl`. Image paths are relative to the repository root, so training uses `--image-root ../..` after `cd env/mac`.
+
 ## 7. Run the OCR pipeline
 
 The pipeline is adapter-based. `--layout noop` and `--tables noop` are the defaults, so this command runs without a layout model:
@@ -161,7 +172,7 @@ The Gemma adapter loads `AutoModelForMultimodalLM` with `dtype`, puts the image 
 
 ## 8. Training
 
-Fine-tuning stays on the Linux NVIDIA environment. The recipe is QLoRA from `configs/training-l40s.yaml`: NF4, frozen vision and audio towers, and LoRA on the language projections listed in that file. The training image budget stays 560.
+The primary recipe is Linux NVIDIA QLoRA from `configs/training-l40s.yaml`: NF4, frozen vision and audio towers, and LoRA on the language projections listed in that file. The training image budget stays 560. Adapters from that run are not interchangeable with the MLX adapters below.
 
 Run the one-batch pilot before a full training job. It checks the chat template, image tensors, assistant-token mask, frozen parameter names, a forward pass, a backward pass, and peak GPU memory. It does not save weights. If the processor cannot mask assistant tokens, the pilot stops instead of training on the prompt.
 
@@ -179,6 +190,52 @@ uv run python ../../scripts/train_lora.py \
 ```
 
 Both commands exit immediately when CUDA is unavailable. Labels come from `return_assistant_tokens_mask`; prompt tokens are set to `-100`.
+
+On a Mac, `configs/training-mlx.yaml` is the alternative. It LoRA-tunes the already quantized `mlx-community/gemma-4-e4b-it-4bit` checkpoint through `mlx-vlm`, freezes the base including the vision tower, and trains only on the assistant transcription. The image budget is 70 tokens and the sequence limit is 256. On this 16 GB Mac a 144-token update peaked at 8.4 GB. A 768-token page ran out of GPU memory, and 280 visual tokens did too. It is not a substitute for the L40S job.
+
+```bash
+cd env/mac
+uv run python ../../scripts/train_mlx_lora.py \
+  --config ../../configs/training-mlx.yaml \
+  --train-annotations ../../data/annotations/dhivehi-bbox-train.jsonl \
+  --image-root ../.. \
+  --output ../../outputs/thaana-gemma-e4b-mlx
+```
+
+Each reported step rewrites `training-curve.png` and `training-metrics.md` in that output directory, so the loss graph and the step table stay current while the run is going.
+
+After that run, score the held-out pages in `data/annotations/dhivehi-bbox-validation.jsonl`. Stay in `env/mac` and point `--adapter` at the directory that holds `adapters.safetensors`. The script loads the adapter itself; `mlx_vlm.generate --adapter-path` still crashes on this checkpoint.
+
+```bash
+uv run python ../../scripts/eval_mlx_lora.py \
+  --annotations ../../data/annotations/dhivehi-bbox-validation.jsonl \
+  --image-root ../.. \
+  --adapter ../../outputs/thaana-gemma-e4b-mlx \
+  --output ../../outputs/thaana-gemma-e4b-mlx/validation.jsonl
+```
+
+Each page is printed as it finishes. The JSONL stores the transcription plus character and grapheme error rates. The final summary is the mean across the file. Generation stops at 128 tokens, so `prefix_cer` compares the start of the page with the transcription, while `cer` compares that short transcription with the whole page. Omit `--adapter` to score the base checkpoint on the same file.
+
+The same JSONL works with `scripts/train_lora.py` on the Linux machine. Pass `--eval-annotations ../../data/annotations/dhivehi-bbox-validation.jsonl` there. The MLX script trains on the training file only.
+
+```mermaid
+flowchart TD
+  cmd["scripts/train_mlx_lora.py"] --> cfg["configs/training-mlx.yaml"]
+  cmd --> pages["data/annotations/dhivehi-bbox-train.jsonl"]
+  pages --> resolve["Resolve each image under --image-root"]
+  resolve --> row["Chat row: image, OCR prompt, page text in reading order"]
+  row --> data["VisionDataset, thinking off, loss on the assistant text only"]
+  cfg --> model["mlx-community/gemma-4-e4b-it-4bit"]
+  model --> budget["Processor visual budget: 70 tokens"]
+  budget --> freeze["Freeze base weights, including vision and audio"]
+  freeze --> checkpoint["Checkpoint language and vision layers"]
+  checkpoint --> lora["LoRA rank 8 on language q, k, v, o, gate, up, down"]
+  lora --> step["AdamW, batch 1, 20 updates, sequences capped at 256"]
+  data --> step
+  step --> out["outputs/thaana-gemma-e4b-mlx/adapters.safetensors and adapter_config.json"]
+```
+
+`--iters 1` stops after a single update. The saved files are `adapters.safetensors` and `adapter_config.json` under `outputs/thaana-gemma-e4b-mlx`.
 
 ## 9. Evaluation
 

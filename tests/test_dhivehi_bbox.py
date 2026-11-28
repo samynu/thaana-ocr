@@ -1,0 +1,30 @@
+from thaana_ocr.data.dhivehi_bbox import page_record
+from thaana_ocr.evaluation.pages import page_plaintext
+
+
+def test_page_record_normalizes_boxes_and_reads_columns_right_to_left():
+    record = page_record({
+        "image_id": 7,
+        "width": 1000,
+        "height": 2000,
+        "annotations": [
+            {"bbox": [50, 20, 900, 80], "category": "Title", "text": "ސުރުޙީ"},
+            {"bbox": [40, 200, 400, 600], "category": "Text", "text": "ވާތް"},
+            {"bbox": [560, 200, 400, 600], "category": "Text", "text": "ކަނާ"},
+            {"bbox": [100, 900, 200, 200], "category": "Picture", "text": ""},
+            {"bbox": [0, 0, 1000, 2000], "category": "Columns", "text": ""},
+        ],
+    }, "data/raw/dhivehi-bbox/train/7.jpg")
+
+    assert record["document_id"] == "dhivehi-7"
+    assert record["direction"] == "rtl"
+    assert record["tables"] == []
+    assert [block["type"] for block in record["blocks"]] == [
+        "heading", "paragraph", "paragraph", "image",
+    ]
+    assert record["blocks"][0]["bbox"] == [0.05, 0.01, 0.95, 0.05]
+    assert record["blocks"][0]["column_id"] is None
+    assert record["blocks"][1]["text"] == "ކަނާ"
+    assert record["blocks"][1]["column_id"] == "column_0"
+    assert record["blocks"][2]["text"] == "ވާތް"
+    assert page_plaintext(record) == "ސުރުޙީ\n\nކަނާ\n\nވާތް"
