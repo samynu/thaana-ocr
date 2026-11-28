@@ -1,7 +1,13 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 from thaana_ocr.layout.base import LayoutRegion
 from thaana_ocr.layout.reading_order import assign_reading_order
+
+
+DATASET_REPO = "alakxender/dhivehi-image-bbox-prompt"
+SHARD_COUNTS = {"train": 184, "validation": 25}
 
 
 # Columns are page containers, not text. Pictures stay so the layout is kept;
@@ -12,6 +18,22 @@ _BLOCK_TYPES = {
     "Caption": "caption",
     "Picture": "image",
 }
+
+
+def shard_path(split: str, index: int) -> str:
+    """Hugging Face path of one parquet shard."""
+    total = SHARD_COUNTS[split]
+    if not 0 <= index < total:
+        raise ValueError(f"{split} shard {index} is outside 0..{total - 1}")
+    return (
+        f"datasets/{DATASET_REPO}/data/"
+        f"{split}-{index:05d}-of-{total:05d}.parquet"
+    )
+
+
+def should_reuse_image(path: Path) -> bool:
+    """True when a previous import already wrote this JPEG."""
+    return Path(path).is_file()
 
 
 def page_record(row: dict, image_path: str) -> dict:

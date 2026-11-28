@@ -5,16 +5,17 @@ import io
 from pathlib import Path
 
 from thaana_ocr.data.annotations import write_jsonl
-from thaana_ocr.data.dhivehi_bbox import page_record
-
-
-_DATASET = "alakxender/dhivehi-image-bbox-prompt"
-_SHARDS = {"train": 184, "validation": 25}
+from thaana_ocr.data.dhivehi_bbox import SHARD_COUNTS, page_record, shard_path, should_reuse_image
 
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Import a small subset of alakxender/dhivehi-image-bbox-prompt."
+        description="Import alakxender/dhivehi-image-bbox-prompt into annotation JSONL and JPEGs."
+    )
+    parser.add_argument(
+        "--all",
+        action="store_true",
+        help="Import every training and validation shard. Ignores the count limits.",
     )
     parser.add_argument("--train-count", type=int, default=24)
     parser.add_argument("--validation-count", type=int, default=8)
@@ -25,49 +26,48 @@ def main():
     image_dir = Path(args.image_dir)
     annotation_dir = Path(args.annotation_dir)
     for split, count in (("train", args.train_count), ("validation", args.validation_count)):
-        if count < 1:
+        if not args.all and count < 1:
             continue
-        records = list(_import_split(split, count, image_dir))
+        limit = None if args.all else count
+        progress = _Progress(_import_split(split, limit, image_dir), split)
         destination = annotation_dir / f"dhivehi-bbox-{split}.jsonl"
-        write_jsonl(iter(records), destination)
-        print(f"{split}: {len(records)} page(s) -> {destination}")
+        write_jsonl(progress, destination)
+        print(f"{split}: {progress.count} page(s) -> {destination}")
 
 
-def _import_split(split: str, count: int, image_dir: Path):
-    rows = _read_rows(split, count)
-    for row in rows:
+def _import_split(split: str, limit: int | None, image_dir: Path):
+    for row in _iter_rows(split, limit):
         image_path = image_dir / split / f"{row['image_id']}.jpg"
-        _save_image(row.pop("image"), image_path)
+        if not should_reuse_image(image_path):
+            _save_image(row["image"], image_path)
+        row.pop("image", None)
         yield page_record(row, image_path.as_posix())
 
 
-def _read_rows(split: str, count: int) -> list[dict]:
+def _iter_rows(split: str, limit: int | None):
     try:
         import pyarrow.parquet as pq
         from huggingface_hub import HfFileSystem
     except ImportError as exc:
         raise SystemExit(
-            "Importing this dataset needs pyarrow and huggingface_hub from env/mac."
+            "Importing this dataset needs pyarrow and huggingface_hub. "
+            "Sync env/mac or env/train, then rerun with uv run."
         ) from exc
 
-    shard = (
-        f"datasets/{_DATASET}/data/{split}-00000-of-{_SHARDS[split]:05d}.parquet"
-    )
-    table = pq.ParquetFile(shard, filesystem=HfFileSystem()).read_row_group(
-        0,
-        columns=["image", "width", "height", "image_id", "annotations"],
-    )
-    available = min(count, table.num_rows)
-    rows = []
-    for index in range(available):
-        rows.append({
-            "image": table.column("image")[index].as_py(),
-            "width": table.column("width")[index].as_py(),
-            "height": table.column("height")[index].as_py(),
-            "image_id": table.column("image_id")[index].as_py(),
-            "annotations": table.column("annotations")[index].as_py(),
-        })
-    return rows
+    filesystem = HfFileSystem()
+    shard_total = SHARD_COUNTS[split] if limit is None else 1
+    produced = 0
+    columns = ["image", "width", "height", "image_id", "annotations"]
+    for index in range(shard_total):
+        parquet = pq.ParquetFile(shard_path(split, index), filesystem=filesystem)
+        for batch in parquet.iter_batches(batch_size=4, columns=columns):
+            for row in batch.to_pylist():
+                if limit is not None and produced >= limit:
+                    return
+                produced += 1
+                yield row
+            if limit is not None and produced >= limit:
+                return
 
 
 def _save_image(cell, path: Path) -> None:
@@ -78,7 +78,23 @@ def _save_image(cell, path: Path) -> None:
     image = Image.open(io.BytesIO(raw))
     if image.mode != "RGB":
         image = image.convert("RGB")
-    image.save(path, format="JPEG", quality=90)
+    temporary = path.with_name(path.name + ".partial")
+    image.save(temporary, format="JPEG", quality=90)
+    temporary.replace(path)
+
+
+class _Progress:
+    def __init__(self, records, split: str):
+        self.records = records
+        self.split = split
+        self.count = 0
+
+    def __iter__(self):
+        for record in self.records:
+            self.count += 1
+            if self.count % 500 == 0:
+                print(f"{self.split}: {self.count} pages", flush=True)
+            yield record
 
 
 if __name__ == "__main__":

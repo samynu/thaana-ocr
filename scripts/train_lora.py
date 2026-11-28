@@ -20,9 +20,19 @@ def main():
     parser.add_argument("--train-annotations", required=True)
     parser.add_argument("--eval-annotations")
     parser.add_argument("--image-root", default=".")
+    parser.add_argument("--output")
+    parser.add_argument(
+        "--resume",
+        nargs="?",
+        const=True,
+        default=None,
+        help="Resume from the latest checkpoint in the output directory, or from an explicit checkpoint path.",
+    )
     args = parser.parse_args()
 
     config = load_training_config(args.config)
+    if args.output:
+        config["training"]["output_dir"] = args.output
     try:
         model = load_qlora_model(config)
     except RuntimeError as exc:
@@ -43,7 +53,7 @@ def main():
         eval_dataset=eval_data,
         data_collator=collator,
     )
-    trainer.train()
+    trainer.train(resume_from_checkpoint=args.resume)
     trainer.save_model(config["training"]["output_dir"])
     processor.save_pretrained(config["training"]["output_dir"])
 
@@ -85,10 +95,14 @@ def _training_arguments(config: dict, has_eval: bool):
         "bf16": section["bf16"],
         "max_grad_norm": section["max_grad_norm"],
         "save_strategy": section["save_strategy"],
+        "logging_steps": section.get("logging_steps", 10),
         "remove_unused_columns": False,
-        "logging_steps": 10,
         "report_to": "none",
     }
+    if "save_steps" in section:
+        kwargs["save_steps"] = section["save_steps"]
+    if "save_total_limit" in section:
+        kwargs["save_total_limit"] = section["save_total_limit"]
     parameters = inspect.signature(TrainingArguments.__init__).parameters
     if "eval_strategy" in parameters:
         kwargs["eval_strategy"] = strategy

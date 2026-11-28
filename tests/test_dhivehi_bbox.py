@@ -1,4 +1,4 @@
-from thaana_ocr.data.dhivehi_bbox import page_record
+from thaana_ocr.data.dhivehi_bbox import SHARD_COUNTS, page_record, shard_path, should_reuse_image
 from thaana_ocr.evaluation.pages import page_plaintext
 
 
@@ -28,3 +28,20 @@ def test_page_record_normalizes_boxes_and_reads_columns_right_to_left():
     assert record["blocks"][1]["column_id"] == "column_0"
     assert record["blocks"][2]["text"] == "ވާތް"
     assert page_plaintext(record) == "ސުރުޙީ\n\nކަނާ\n\nވާތް"
+
+
+def test_shard_paths_cover_every_split_file():
+    assert SHARD_COUNTS == {"train": 184, "validation": 25}
+    assert shard_path("train", 0) == (
+        "datasets/alakxender/dhivehi-image-bbox-prompt/data/train-00000-of-00184.parquet"
+    )
+    assert shard_path("train", 183).endswith("train-00183-of-00184.parquet")
+    assert shard_path("validation", 0).endswith("validation-00000-of-00025.parquet")
+    assert shard_path("validation", 24).endswith("validation-00024-of-00025.parquet")
+
+
+def test_existing_jpeg_is_reused(tmp_path):
+    image = tmp_path / "7.jpg"
+    assert should_reuse_image(image) is False
+    image.write_bytes(b"jpeg")
+    assert should_reuse_image(image) is True

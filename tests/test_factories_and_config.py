@@ -43,6 +43,11 @@ def test_l40s_config_keeps_the_documented_budget():
     assert config["model"]["max_image_tokens"] == 560
     assert config["model"]["freeze_vision_encoder"] is True
     assert config["lora"]["rank"] == 16
+    assert config["training"]["save_strategy"] == "steps"
+    assert config["training"]["save_steps"] == 500
+    assert config["training"]["save_total_limit"] == 2
+    assert config["training"]["logging_steps"] == 10
+    assert config["training"]["evaluation_strategy"] == "epoch"
 
 
 def test_vision_markers_do_not_match_language_projections():
