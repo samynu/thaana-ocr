@@ -12,6 +12,7 @@ from thaana_ocr.training.collator import AssistantMaskedCollator
 from thaana_ocr.training.config import load_training_config
 from thaana_ocr.training.model import load_processor, load_qlora_model
 from thaana_ocr.training.samples import build_messages
+from thaana_ocr.training.schedule import optimizer_warmup_steps
 
 
 def main():
@@ -42,13 +43,20 @@ def main():
     image_root = Path(args.image_root)
     train_data = AnnotationPages(args.train_annotations, image_root)
     eval_data = AnnotationPages(args.eval_annotations, image_root) if args.eval_annotations else None
-    collator = AssistantMaskedCollator(processor)
+    collator = AssistantMaskedCollator(
+        processor,
+        max_sequence_length=int(config["training"].get("max_sequence_length", 8192)),
+    )
 
     from transformers import Trainer
 
     trainer = Trainer(
         model=model,
-        args=_training_arguments(config, has_eval=eval_data is not None),
+        args=_training_arguments(
+            config,
+            has_eval=eval_data is not None,
+            train_size=len(train_data),
+        ),
         train_dataset=train_data,
         eval_dataset=eval_data,
         data_collator=collator,
@@ -78,7 +86,7 @@ def _resolve(image: str, image_root: Path) -> Path:
     return image_root / path
 
 
-def _training_arguments(config: dict, has_eval: bool):
+def _training_arguments(config: dict, has_eval: bool, train_size: int):
     from transformers import TrainingArguments
 
     section = config["training"]
@@ -90,7 +98,6 @@ def _training_arguments(config: dict, has_eval: bool):
         "per_device_eval_batch_size": section["batch_size"],
         "gradient_accumulation_steps": section["gradient_accumulation"],
         "learning_rate": section["learning_rate"],
-        "warmup_ratio": section["warmup_ratio"],
         "gradient_checkpointing": section["gradient_checkpointing"],
         "bf16": section["bf16"],
         "max_grad_norm": section["max_grad_norm"],
@@ -104,6 +111,16 @@ def _training_arguments(config: dict, has_eval: bool):
     if "save_total_limit" in section:
         kwargs["save_total_limit"] = section["save_total_limit"]
     parameters = inspect.signature(TrainingArguments.__init__).parameters
+    if "warmup_ratio" in parameters:
+        kwargs["warmup_ratio"] = section["warmup_ratio"]
+    else:
+        kwargs["warmup_steps"] = optimizer_warmup_steps(
+            train_size,
+            batch_size=section["batch_size"],
+            gradient_accumulation=section["gradient_accumulation"],
+            epochs=section["epochs"],
+            warmup_ratio=section["warmup_ratio"],
+        )
     if "eval_strategy" in parameters:
         kwargs["eval_strategy"] = strategy
     else:

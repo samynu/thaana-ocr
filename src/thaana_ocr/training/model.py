@@ -17,9 +17,12 @@ _VISION_AUDIO_PARTS = {
     "embed_audio",
     "audio_embed",
 }
+# PEFT fullmatches this against the whole module path. A bare "vision_tower"
+# never matches "model.vision_tower....q_proj", so those Gemma4ClippableLinear
+# wrappers were selected alongside the language linears and LoRA refused them.
 _VISION_EXCLUDE = (
-    "vision_tower|vision_model|visual|image_tower|embed_vision|"
-    "multi_modal_projector|audio_tower|audio_model|embed_audio|audio_embed"
+    r"(?:.*\.)?(?:vision_tower|vision_model|visual|image_tower|embed_vision|"
+    r"multi_modal_projector|audio_tower|audio_model|embed_audio|audio_embed)(?:\..*)?"
 )
 
 

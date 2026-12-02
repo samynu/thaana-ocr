@@ -6,7 +6,8 @@ from thaana_ocr.layout.factory import build_layout_detector
 from thaana_ocr.ocr.gemma4 import SUPPORTED_IMAGE_TOKEN_BUDGETS, apply_image_token_budget
 from thaana_ocr.tables.factory import build_table_recognizer
 from thaana_ocr.training.config import load_training_config
-from thaana_ocr.training.model import is_vision_or_audio
+from thaana_ocr.training.model import _VISION_EXCLUDE, is_vision_or_audio
+from thaana_ocr.training.schedule import optimizer_warmup_steps
 
 
 def test_image_token_budget_is_applied_only_to_existing_attributes():
@@ -48,6 +49,26 @@ def test_l40s_config_keeps_the_documented_budget():
     assert config["training"]["save_total_limit"] == 2
     assert config["training"]["logging_steps"] == 10
     assert config["training"]["evaluation_strategy"] == "epoch"
+
+
+def test_warmup_ratio_becomes_optimizer_steps_for_the_full_set():
+    assert optimizer_warmup_steps(
+        52864,
+        batch_size=1,
+        gradient_accumulation=8,
+        epochs=3,
+        warmup_ratio=0.05,
+    ) == 991
+
+
+def test_vision_exclude_matches_full_module_paths():
+    import re
+
+    assert re.fullmatch(_VISION_EXCLUDE, "model.vision_tower.encoder.layers.0.self_attn.q_proj")
+    assert re.fullmatch(_VISION_EXCLUDE, "model.audio_tower.layers.0.mlp.gate_proj")
+    assert re.fullmatch(
+        _VISION_EXCLUDE, "model.language_model.layers.0.self_attn.q_proj"
+    ) is None
 
 
 def test_vision_markers_do_not_match_language_projections():

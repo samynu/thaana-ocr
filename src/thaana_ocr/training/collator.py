@@ -9,6 +9,13 @@ _MASK_ERROR = (
 )
 
 
+def _optional_mask(batch: dict) -> list[int] | None:
+    try:
+        return _flat_ints(extract_assistant_mask(batch))
+    except RuntimeError:
+        return None
+
+
 def extract_assistant_mask(batch: dict):
     for key in ASSISTANT_MASK_KEYS:
         mask = batch.get(key)
@@ -28,35 +35,62 @@ def apply_assistant_mask(token_ids: list[int], mask: list[int]) -> list[int]:
 class AssistantMaskedCollator:
     """Tokenize chat examples and set prompt labels to -100 using the processor mask."""
 
-    def __init__(self, processor):
+    def __init__(self, processor, max_sequence_length: int | None = None):
         self.processor = processor
+        self.max_sequence_length = max_sequence_length
 
     def __call__(self, examples: list[dict]) -> dict:
         encoded = [self._encode(example["messages"]) for example in examples]
         return _pad_batch(encoded, _pad_token_id(self.processor))
 
     def _encode(self, messages) -> dict:
+        encoded = self._apply(messages, add_generation_prompt=False, want_mask=True)
+        mask = _optional_mask(encoded)
+        for key in ASSISTANT_MASK_KEYS:
+            encoded.pop(key, None)
+        input_ids = encoded["input_ids"]
+        token_ids = _flat_ints(input_ids)
+        if mask is None or not any(int(flag) for flag in mask):
+            mask = self._mask_from_prompt_prefix(messages, token_ids)
+        labels = apply_assistant_mask(token_ids, mask)
+        encoded["labels"] = _labels_like(input_ids, labels)
+        return _truncate_sequence(encoded, self.max_sequence_length)
+
+    def _apply(self, messages, add_generation_prompt: bool, want_mask: bool) -> dict:
+        kwargs = {
+            "tokenize": True,
+            "return_dict": True,
+            "return_tensors": "pt",
+            "add_generation_prompt": add_generation_prompt,
+            "enable_thinking": False,
+        }
+        if want_mask:
+            kwargs["return_assistant_tokens_mask"] = True
         try:
-            encoded = self.processor.apply_chat_template(
-                messages,
-                tokenize=True,
-                return_dict=True,
-                return_tensors="pt",
-                add_generation_prompt=False,
-                enable_thinking=False,
-                return_assistant_tokens_mask=True,
-            )
+            encoded = self.processor.apply_chat_template(messages, **kwargs)
         except TypeError as exc:
             raise RuntimeError(_MASK_ERROR) from exc
         if not isinstance(encoded, dict):
             encoded = dict(encoded)
-        mask = extract_assistant_mask(encoded)
-        for key in ASSISTANT_MASK_KEYS:
-            encoded.pop(key, None)
-        input_ids = encoded["input_ids"]
-        labels = apply_assistant_mask(_flat_ints(input_ids), _flat_ints(mask))
-        encoded["labels"] = _labels_like(input_ids, labels)
         return encoded
+
+    def _mask_from_prompt_prefix(self, messages, full_ids: list[int]) -> list[int]:
+        """Gemma 4's template has no generation span, so the processor mask is empty.
+
+        The user turn with a generation prompt is a prefix of the full conversation.
+        Train on the suffix, which is the assistant transcription.
+        """
+        if not messages or messages[-1].get("role") != "assistant":
+            raise RuntimeError(_MASK_ERROR)
+        prompt = self._apply(messages[:-1], add_generation_prompt=True, want_mask=False)
+        prompt_ids = _flat_ints(prompt["input_ids"])
+        if (
+            not prompt_ids
+            or len(prompt_ids) >= len(full_ids)
+            or full_ids[: len(prompt_ids)] != prompt_ids
+        ):
+            raise RuntimeError("Assistant token mask is empty. Refusing to train without answer tokens.")
+        return [0] * len(prompt_ids) + [1] * (len(full_ids) - len(prompt_ids))
 
 
 def _flat_ints(value) -> list[int]:
@@ -117,6 +151,31 @@ def _pad_batch(rows: list[dict], pad_id: int) -> dict:
         else:
             batch[key] = torch.stack(values)
     return batch
+
+
+def _truncate_sequence(encoded: dict, max_length: int | None) -> dict:
+    """Drop the tail of pages whose logit tensor would not fit in GPU memory.
+
+    The cut is from the end, so the image tokens and the prompt stay in place
+    and training continues on the start of the transcription.
+    """
+    if not max_length:
+        return encoded
+    length = _sequence_length(encoded["input_ids"])
+    if length <= max_length:
+        return encoded
+    for key, value in list(encoded.items()):
+        if _matches_sequence(value, length):
+            encoded[key] = value[..., :max_length]
+    return encoded
+
+
+def _matches_sequence(value, length: int) -> bool:
+    if not hasattr(value, "shape") or not hasattr(value, "dim"):
+        return False
+    if int(value.shape[-1]) != length:
+        return False
+    return value.dim() == 1 or (value.dim() == 2 and int(value.shape[0]) == 1)
 
 
 def _sequence_length(input_ids) -> int:
