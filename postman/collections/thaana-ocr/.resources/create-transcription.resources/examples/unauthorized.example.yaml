@@ -1,0 +1,19 @@
+$kind: http-example
+name: Missing token
+order: 2000
+request:
+  method: POST
+  url: '{{baseUrl}}/v1/transcriptions'
+response:
+  statusCode: 401
+  statusText: Unauthorized
+  headers:
+    - key: Content-Type
+      value: application/json
+  body:
+    type: json
+    content: |-
+      {
+        "code": "unauthorized",
+        "message": "A bearer token is required."
+      }

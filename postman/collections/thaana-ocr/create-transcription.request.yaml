@@ -1,0 +1,33 @@
+$kind: http-request
+name: Create transcription
+method: POST
+url: '{{baseUrl}}/v1/transcriptions'
+order: 2000
+headers:
+  - key: X-Request-Id
+    value: req-transcription
+body:
+  type: formdata
+  content:
+    - key: image
+      type: file
+      src: '../../fixtures/page.png'
+      contentType: image/png
+    - key: max_new_tokens
+      type: text
+      value: '16'
+      description: Short cap for a smoke call. Omit this field to use 2048.
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("transcription is accepted", function () {
+          pm.response.to.have.status(202);
+          const body = pm.response.json();
+          pm.expect(body.status).to.eql("running");
+          pm.expect(body.id).to.be.a("string").that.is.not.empty;
+          pm.collectionVariables.set("transcriptionId", body.id);
+          pm.response.to.have.header("Location");
+          pm.response.to.have.header("X-Request-Id");
+      });
+examples: './.resources/create-transcription.resources/examples'

@@ -21,6 +21,9 @@ dependencies = [
     "tensorboard",
     "pyyaml",
     "pillow",
+    "fastapi",
+    "uvicorn",
+    "python-multipart",
 ]
 
 [tool.uv.sources]

@@ -3414,14 +3414,18 @@ dependencies = [
     { name = "datasets" },
     { name = "docling" },
     { name = "evaluate" },
+    { name = "fastapi" },
+    { name = "httpx" },
     { name = "jiwer" },
     { name = "matplotlib" },
     { name = "mlx-vlm" },
+    { name = "python-multipart" },
     { name = "tensorboard" },
     { name = "thaana-ocr" },
     { name = "torch" },
     { name = "torchvision" },
     { name = "transformers" },
+    { name = "uvicorn" },
 ]
 
 [package.dev-dependencies]
@@ -3438,14 +3442,18 @@ requires-dist = [
     { name = "datasets" },
     { name = "docling" },
     { name = "evaluate" },
+    { name = "fastapi" },
+    { name = "httpx" },
     { name = "jiwer" },
     { name = "matplotlib" },
     { name = "mlx-vlm", specifier = ">=0.8.0" },
+    { name = "python-multipart" },
     { name = "tensorboard" },
     { name = "thaana-ocr", editable = "../../" },
     { name = "torch" },
     { name = "torchvision" },
     { name = "transformers" },
+    { name = "uvicorn" },
 ]
 
 [package.metadata.requires-dev]

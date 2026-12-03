@@ -1,0 +1,21 @@
+$kind: http-example
+name: GPU is busy
+order: 3000
+request:
+  method: POST
+  url: '{{baseUrl}}/v1/transcriptions'
+response:
+  statusCode: 503
+  statusText: Service Unavailable
+  headers:
+    - key: Content-Type
+      value: application/json
+    - key: Retry-After
+      value: '30'
+  body:
+    type: json
+    content: |-
+      {
+        "code": "busy",
+        "message": "A transcription is already running."
+      }

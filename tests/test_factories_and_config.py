@@ -3,7 +3,12 @@ from pathlib import Path
 import pytest
 
 from thaana_ocr.layout.factory import build_layout_detector
-from thaana_ocr.ocr.gemma4 import SUPPORTED_IMAGE_TOKEN_BUDGETS, apply_image_token_budget
+from thaana_ocr.ocr.gemma4 import (
+    STRUCTURE_PROMPT,
+    SUPPORTED_IMAGE_TOKEN_BUDGETS,
+    apply_image_token_budget,
+    resolve_inference_settings,
+)
 from thaana_ocr.tables.factory import build_table_recognizer
 from thaana_ocr.training.config import load_training_config
 from thaana_ocr.training.model import _VISION_EXCLUDE, is_vision_or_audio
@@ -24,6 +29,30 @@ def test_image_token_budget_is_applied_only_to_existing_attributes():
 def test_image_token_budget_rejects_unsupported_values():
     with pytest.raises(ValueError):
         apply_image_token_budget(object(), 100)
+
+
+def test_cuda_adapter_inference_matches_the_training_load():
+    assert resolve_inference_settings(
+        adapter_path="outputs/thaana-gemma-e4b",
+        load_in_4bit=None,
+        max_image_tokens=None,
+    ) == (True, 560)
+    assert resolve_inference_settings(
+        adapter_path=None,
+        load_in_4bit=None,
+        max_image_tokens=None,
+    ) == (False, 1120)
+    assert resolve_inference_settings(
+        adapter_path="outputs/thaana-gemma-e4b",
+        load_in_4bit=None,
+        max_image_tokens=1120,
+    ) == (True, 1120)
+
+
+def test_structure_prompt_asks_the_base_model_for_markdown():
+    assert "GitHub-flavored Markdown" in STRUCTURE_PROMPT
+    assert "Markdown table" in STRUCTURE_PROMPT
+    assert "Return only the Markdown." in STRUCTURE_PROMPT
 
 
 def test_supported_budgets_match_the_model_card():

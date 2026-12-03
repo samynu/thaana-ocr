@@ -9,6 +9,18 @@ Preserve Thaana characters in their original Unicode order. Do not reverse strin
 Do not translate or summarize. Preserve line and paragraph boundaries where possible.
 Return only the recognized text."""
 
+# For the base model, with no LoRA adapter. GitHub-flavored Markdown keeps
+# headings and simple tables. A Markdown table cannot represent a merged cell.
+STRUCTURE_PROMPT = """Transcribe this English document into GitHub-flavored Markdown.
+Follow the page from top to bottom. On a multi-column page, read the left column completely, then the next column to its right.
+Keep the original wording. Do not translate, summarize, or add text that is not visible.
+Use # for the page title, ## for section headings, and ### for smaller headings.
+Keep ordinary text as paragraphs, with a blank line between blocks.
+Keep lists as Markdown lists.
+Render each table as a Markdown table. Use a header row when the page shows one. Leave empty cells empty. Do not turn a table into a paragraph.
+When a figure has a caption, put that caption on its own line beginning with "Caption: ". Skip a figure that has no caption.
+Return only the Markdown."""
+
 # Gemma 4 visual token budgets from the model card. OCR uses the highest budget.
 SUPPORTED_IMAGE_TOKEN_BUDGETS = (70, 140, 280, 560, 1120)
 _IMAGE_TOKEN_ATTRIBUTES = ("max_image_tokens", "image_seq_length", "max_soft_tokens")
@@ -38,6 +50,24 @@ def apply_image_token_budget(processor, max_image_tokens: int) -> list[str]:
     return applied
 
 
+def resolve_inference_settings(
+    *,
+    adapter_path: str | None,
+    load_in_4bit: bool | None,
+    max_image_tokens: int | None,
+) -> tuple[bool, int]:
+    """Match the CUDA LoRA run: NF4 and 560 visual tokens. The base model stays full precision at 1120."""
+    if adapter_path:
+        return (
+            True if load_in_4bit is None else load_in_4bit,
+            560 if max_image_tokens is None else max_image_tokens,
+        )
+    return (
+        False if load_in_4bit is None else load_in_4bit,
+        1120 if max_image_tokens is None else max_image_tokens,
+    )
+
+
 def load_multimodal_class():
     """Prefer the Gemma 4 model-card class, then the older image-text auto class."""
     try:
@@ -61,7 +91,8 @@ class Gemma4OCR:
 
     Loading follows the model card for Transformers 5.24: AutoModelForMultimodalLM,
     dtype, image content before text, and thinking disabled so the decode is the
-    transcription.
+    transcription. A CUDA LoRA directory is attached in NF4, the same quantization
+    the adapter was trained with.
     """
 
     def __init__(
@@ -70,7 +101,10 @@ class Gemma4OCR:
         device_map: str = "auto",
         torch_dtype: Any = "auto",
         max_new_tokens: int = 2048,
-        max_image_tokens: int = 1120,
+        max_image_tokens: int | None = None,
+        adapter_path: str | None = None,
+        load_in_4bit: bool | None = None,
+        prompt: str | None = None,
     ):
         try:
             import torch
@@ -82,6 +116,14 @@ class Gemma4OCR:
 
         self.torch = torch
         self.model_id = model_id
+        self.adapter_path = adapter_path
+        load_in_4bit, max_image_tokens = resolve_inference_settings(
+            adapter_path=adapter_path,
+            load_in_4bit=load_in_4bit,
+            max_image_tokens=max_image_tokens,
+        )
+        self.load_in_4bit = load_in_4bit
+        self.prompt = prompt
         self.max_new_tokens = max_new_tokens
         self.max_image_tokens = max_image_tokens
         self.processor = AutoProcessor.from_pretrained(model_id)
@@ -91,11 +133,26 @@ class Gemma4OCR:
 
         model_class = load_multimodal_class()
         self.model_class_name = model_class.__name__
-        self.model = model_class.from_pretrained(
-            model_id,
-            device_map=device_map,
-            **_dtype_kwargs(model_class, torch_dtype),
-        )
+        compute_dtype = _compute_dtype(torch, torch_dtype)
+        load_kwargs: dict[str, Any] = {
+            "device_map": device_map,
+            **_dtype_kwargs(model_class, compute_dtype if load_in_4bit else torch_dtype),
+        }
+        if load_in_4bit:
+            from transformers import BitsAndBytesConfig
+
+            load_kwargs["quantization_config"] = BitsAndBytesConfig(
+                load_in_4bit=True,
+                bnb_4bit_quant_type="nf4",
+                bnb_4bit_compute_dtype=compute_dtype,
+                bnb_4bit_use_double_quant=True,
+            )
+        self.model = model_class.from_pretrained(model_id, **load_kwargs)
+        if adapter_path:
+            from peft import PeftModel
+
+            self.model = PeftModel.from_pretrained(self.model, adapter_path)
+        self.model.eval()
 
     def recognize(self, image, prompt: str | None = None) -> str:
         from PIL import Image
@@ -103,7 +160,7 @@ class Gemma4OCR:
         if not isinstance(image, Image.Image):
             raise TypeError("image must be a PIL.Image.Image")
 
-        user_prompt = prompt or DEFAULT_PROMPT
+        user_prompt = prompt or self.prompt or DEFAULT_PROMPT
         messages = [{
             "role": "user",
             "content": [
@@ -138,6 +195,14 @@ class Gemma4OCR:
         if not text:
             text = self.processor.decode(generated, skip_special_tokens=True)
         return text.strip()
+
+
+def _compute_dtype(torch, torch_dtype: Any):
+    if torch_dtype in (None, "auto"):
+        return torch.bfloat16
+    if isinstance(torch_dtype, str):
+        return getattr(torch, torch_dtype)
+    return torch_dtype
 
 
 def _dtype_kwargs(model_class, torch_dtype: Any) -> dict[str, Any]:

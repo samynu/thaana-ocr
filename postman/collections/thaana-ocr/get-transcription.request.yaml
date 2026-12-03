@@ -1,0 +1,23 @@
+$kind: http-request
+name: Get transcription
+method: GET
+url: '{{baseUrl}}/v1/transcriptions/{{transcriptionId}}'
+order: 2500
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("transcription job is readable", function () {
+          pm.response.to.have.status(200);
+          const body = pm.response.json();
+          pm.expect(["running", "succeeded", "failed"]).to.include(body.status);
+          if (body.status === "succeeded") {
+              pm.expect(body.text).to.be.a("string");
+              pm.expect(body.language).to.eql("dv");
+              pm.expect(body.script).to.eql("Thaana");
+              pm.expect(body.direction).to.eql("rtl");
+              pm.expect(body.filename).to.eql("page.png");
+              pm.expect(body).to.not.have.property("source_image");
+          }
+      });
+examples: './.resources/get-transcription.resources/examples'

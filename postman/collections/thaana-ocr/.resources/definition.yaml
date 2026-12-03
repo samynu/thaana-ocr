@@ -1,0 +1,13 @@
+$kind: collection
+name: Thaana OCR
+description: |
+  Transcribe one page image. The bearer token is required on transcriptions
+  because the pod address is public. Health checks are open.
+auth:
+  type: bearer
+  credentials:
+    - key: token
+      value: '{{ocrToken}}'
+variables:
+  - key: transcriptionId
+    value: ''

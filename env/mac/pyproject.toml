@@ -17,6 +17,10 @@ dependencies = [
     "matplotlib",
     "tensorboard",
     "mlx-vlm>=0.8.0",
+    "fastapi",
+    "uvicorn",
+    "python-multipart",
+    "httpx",
 ]
 
 [tool.uv.sources]

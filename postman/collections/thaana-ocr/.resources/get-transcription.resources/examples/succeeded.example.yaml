@@ -1,0 +1,27 @@
+$kind: http-example
+name: Succeeded
+order: 1000
+request:
+  method: GET
+  url: '{{baseUrl}}/v1/transcriptions/{{transcriptionId}}'
+response:
+  statusCode: 200
+  statusText: OK
+  headers:
+    - key: Content-Type
+      value: application/json
+  body:
+    type: json
+    content: |-
+      {
+        "id": "4f3c1a0e-6b2d-4c8a-9f1e-2a7b6c5d4e3f",
+        "status": "succeeded",
+        "text": "ދިވެހި",
+        "language": "dv",
+        "script": "Thaana",
+        "direction": "rtl",
+        "filename": "page.png",
+        "regions": [],
+        "tables": [],
+        "warnings": []
+      }

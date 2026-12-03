@@ -1,0 +1,21 @@
+$kind: http-example
+name: Accepted
+order: 1000
+request:
+  method: POST
+  url: '{{baseUrl}}/v1/transcriptions'
+response:
+  statusCode: 202
+  statusText: Accepted
+  headers:
+    - key: Content-Type
+      value: application/json
+    - key: X-Request-Id
+      value: req-transcription
+  body:
+    type: json
+    content: |-
+      {
+        "id": "4f3c1a0e-6b2d-4c8a-9f1e-2a7b6c5d4e3f",
+        "status": "running"
+      }

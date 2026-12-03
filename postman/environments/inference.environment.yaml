@@ -1,0 +1,12 @@
+name: Inference pod
+values:
+  - key: baseUrl
+    value: 'https://v0iz3xmusq61pk-8000.proxy.runpod.net'
+    enabled: true
+    type: default
+    description: Public base URL of the inference pod, with no trailing slash.
+  - key: ocrToken
+    value: ''
+    enabled: true
+    type: secret
+    description: OCR_API_TOKEN from the pod. Do not commit a real value.

@@ -1,0 +1,17 @@
+$kind: http-request
+name: Health
+method: GET
+url: '{{baseUrl}}/v1/health'
+order: 1000
+auth:
+  type: noauth
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("health is open", function () {
+          pm.response.to.have.status(200);
+          pm.expect(pm.response.json().status).to.eql("ok");
+          pm.response.to.have.header("X-Request-Id");
+      });
+examples: './.resources/health.resources/examples'

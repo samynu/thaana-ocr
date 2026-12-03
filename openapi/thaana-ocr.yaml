@@ -1,0 +1,352 @@
+openapi: 3.1.0
+info:
+  title: Thaana OCR
+  version: "1"
+  description: |
+    Transcribe one page image with the trained Gemma 4 CUDA LoRA adapter.
+    The result is kept in memory until the process stops. Sending the same
+    image again runs recognition again.
+
+    The public HTTPS address closes after 100 seconds. That limit cannot be
+    raised. Creating a transcription returns immediately with a job id. Poll
+    the job until its status is succeeded or failed. The GPU work itself can
+    run longer than 100 seconds.
+
+    The server holds one GPU. A second transcription while one is running
+    fails with 503 and Retry-After. Callers that retry a POST do not need
+    an idempotency key: a retry only spends more GPU time.
+
+    Authentication is a bearer token because the host address is reachable
+    without a private network. Health checks are unauthenticated.
+servers:
+  - url: "{{baseUrl}}"
+    description: Inference pod. Set baseUrl in the Postman environment.
+security:
+  - bearerAuth: []
+paths:
+  /v1/health:
+    get:
+      operationId: getHealth
+      summary: Check that the server is accepting requests
+      security: []
+      responses:
+        "200":
+          description: The process is up and the model was loaded at startup.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+              example:
+                status: ok
+  /v1/transcriptions:
+    post:
+      operationId: createTranscription
+      summary: Start a page transcription
+      parameters:
+        - $ref: "#/components/parameters/RequestId"
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: "#/components/schemas/TranscriptionRequest"
+      responses:
+        "202":
+          description: The page was accepted. Recognition continues after this response.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            Location:
+              description: URL of the transcription job.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AcceptedTranscription"
+              example:
+                id: 4f3c1a0e-6b2d-4c8a-9f1e-2a7b6c5d4e3f
+                status: running
+        "401":
+          description: The bearer token is missing or wrong.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                code: unauthorized
+                message: A bearer token is required.
+        "413":
+          description: The image is larger than 25 MB.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                code: payload_too_large
+                message: The image must be 25 MB or smaller.
+        "422":
+          description: The image or max_new_tokens value cannot be used.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              examples:
+                missingImage:
+                  value:
+                    code: invalid_image
+                    message: The image file is required.
+                unreadable:
+                  value:
+                    code: invalid_image
+                    message: The image could not be read.
+                tokens:
+                  value:
+                    code: invalid_max_new_tokens
+                    message: max_new_tokens must be an integer from 1 to 8192.
+        "503":
+          description: A transcription is already running on the GPU.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            Retry-After:
+              schema:
+                type: string
+              description: Seconds to wait before retrying.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                code: busy
+                message: A transcription is already running.
+  /v1/transcriptions/{id}:
+    get:
+      operationId: getTranscription
+      summary: Read a transcription job
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/RequestId"
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The job is still running, or it finished. Layout and table fields are placeholders until those models are enabled.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Transcription"
+              examples:
+                running:
+                  value:
+                    id: 4f3c1a0e-6b2d-4c8a-9f1e-2a7b6c5d4e3f
+                    status: running
+                succeeded:
+                  value:
+                    id: 4f3c1a0e-6b2d-4c8a-9f1e-2a7b6c5d4e3f
+                    status: succeeded
+                    text: "ދިވެހި"
+                    language: dv
+                    script: Thaana
+                    direction: rtl
+                    filename: page.png
+                    regions:
+                      - region_id: page
+                        label: page
+                        bbox: [0.0, 0.0, 1.0, 1.0]
+                        confidence: 1.0
+                        column_id: page
+                        reading_order: 0
+                        text: "ދިވެހި"
+                    tables: []
+                    warnings:
+                      - NoOpLayoutDetector is active; region detection is not implemented.
+                      - NoOpTableRecognizer is active; table structure extraction is not implemented.
+                      - Full-page OCR text is not yet aligned to individual layout regions.
+        "404":
+          description: No job with that id exists in this process.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                code: not_found
+                message: No transcription with that id.
+        "401":
+          description: The bearer token is missing or wrong.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                code: unauthorized
+                message: A bearer token is required.
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+  headers:
+    RequestId:
+      description: Caller-supplied request id, or one generated by the server.
+      schema:
+        type: string
+  parameters:
+    RequestId:
+      name: X-Request-Id
+      in: header
+      required: false
+      schema:
+        type: string
+  schemas:
+    Health:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          const: ok
+    TranscriptionRequest:
+      type: object
+      required: [image]
+      properties:
+        image:
+          type: string
+          format: binary
+          description: One page image. PNG, JPEG, WebP, or TIFF. Maximum 25 MB.
+        max_new_tokens:
+          type: integer
+          minimum: 1
+          maximum: 8192
+          default: 2048
+          description: |
+            Generation cap. Omitted requests use 2048. Dense pages need a
+            higher cap; 8192 is the maximum accepted by this server.
+    AcceptedTranscription:
+      type: object
+      required: [id, status]
+      properties:
+        id:
+          type: string
+        status:
+          type: string
+          const: running
+    Transcription:
+      type: object
+      required: [id, status]
+      properties:
+        id:
+          type: string
+        status:
+          type: string
+          enum: [running, succeeded, failed]
+        code:
+          type: string
+          description: Present when status is failed.
+        message:
+          type: string
+          description: Present when status is failed.
+        text:
+          type: string
+        language:
+          type: string
+          const: dv
+        script:
+          type: string
+          const: Thaana
+        direction:
+          type: string
+          const: rtl
+        filename:
+          type: string
+          description: The uploaded file's base name.
+        regions:
+          type: array
+          items:
+            $ref: "#/components/schemas/Region"
+        tables:
+          type: array
+          items:
+            $ref: "#/components/schemas/Table"
+        warnings:
+          type: array
+          items:
+            type: string
+    Region:
+      type: object
+      required: [region_id, label, bbox, confidence, reading_order, text]
+      properties:
+        region_id:
+          type: string
+        label:
+          type: string
+        bbox:
+          type: array
+          minItems: 4
+          maxItems: 4
+          items:
+            type: number
+          description: Normalized x1, y1, x2, y2.
+        confidence:
+          type: number
+        column_id:
+          type: [string, "null"]
+        reading_order:
+          type: [integer, "null"]
+        text:
+          type: string
+    Table:
+      type: object
+      required: [table_id, bbox, cells]
+      properties:
+        table_id:
+          type: string
+        bbox:
+          type: array
+          items:
+            type: number
+        cells:
+          type: array
+          items:
+            type: object
+            required: [text, row, column]
+            properties:
+              text:
+                type: string
+              row:
+                type: integer
+              column:
+                type: integer
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+        message:
+          type: string
